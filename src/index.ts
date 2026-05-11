@@ -21,6 +21,7 @@ import {
   ListToolsRequestSchema,
   McpError,
 } from '@modelcontextprotocol/sdk/types.js';
+import { supportsResourceUids } from './version.js';
 
 // Check if debug mode is enabled
 const DEBUG_MODE: boolean = process.env.DEBUG === 'true';
@@ -399,21 +400,6 @@ class GodotServer {
       this.activeProcess = null;
     }
     await this.server.close();
-  }
-
-  /**
-   * Check if the Godot version is 4.4 or later
-   * @param version The Godot version string
-   * @returns True if the version is 4.4 or later
-   */
-  private isGodot44OrLater(version: string): boolean {
-    const match = version.match(/^(\d+)\.(\d+)/);
-    if (match) {
-      const major = parseInt(match[1], 10);
-      const minor = parseInt(match[2], 10);
-      return major > 4 || (major === 4 && minor >= 4);
-    }
-    return false;
   }
 
   /**
@@ -2020,7 +2006,7 @@ class GodotServer {
       const { stdout: versionOutput } = await execFileAsync(this.godotPath!, ['--version']);
       const version = versionOutput.trim();
 
-      if (!this.isGodot44OrLater(version)) {
+      if (!supportsResourceUids(version)) {
         return this.createErrorResponse(
           `UIDs are only supported in Godot 4.4 or later. Current version: ${version}`,
           [
@@ -2120,7 +2106,7 @@ class GodotServer {
       const { stdout: versionOutput } = await execFileAsync(this.godotPath!, ['--version']);
       const version = versionOutput.trim();
 
-      if (!this.isGodot44OrLater(version)) {
+      if (!supportsResourceUids(version)) {
         return this.createErrorResponse(
           `UIDs are only supported in Godot 4.4 or later. Current version: ${version}`,
           [
