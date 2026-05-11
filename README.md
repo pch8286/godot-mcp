@@ -74,13 +74,13 @@ Godot MCP enables AI agents to launch the Godot editor, run projects, capture de
   - Load sprites and textures into Sprite2D nodes
   - Export 3D scenes as MeshLibrary resources for GridMap
   - Save scenes with options for creating variants
-- **UID Management** (for Godot 4.4+):
+- **UID Management** (for Godot 4.4+, including Godot 4.6):
   - Get UID for specific files
   - Update UID references by resaving resources
 
 ## Requirements
 
-- [Godot Engine](https://godotengine.org/download) installed on your system
+- [Godot Engine](https://godotengine.org/download) 4.4 or later installed on your system. Godot 4.6 is supported and recommended for current projects.
 - Node.js (>=18.0.0) and npm
 - An AI agent that supports MCP
 
@@ -212,6 +212,19 @@ npm run build
 ```
 
 Then point your MCP client to `build/index.js` instead of using `npx`.
+
+For local development installs without administrator permissions:
+
+```bash
+npm install -g . --prefix "$HOME/.local"
+$HOME/.local/bin/godot-mcp
+```
+
+If Godot is not in `PATH`, set `GODOT_PATH` before launching your MCP client:
+
+```bash
+export GODOT_PATH=/path/to/godot
+```
 
 </details>
 
