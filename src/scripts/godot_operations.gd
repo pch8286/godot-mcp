@@ -88,6 +88,62 @@ func log_info(message):
 func log_error(message):
     printerr("[ERROR] " + message)
 
+func to_resource_path(path):
+    if path.begins_with("res://") or path.begins_with("uid://"):
+        return path
+    return "res://" + path
+
+func resource_exists(path):
+    var resource_path = to_resource_path(path)
+    return FileAccess.file_exists(resource_path) or ResourceLoader.exists(resource_path)
+
+func ensure_resource_directory(resource_path):
+    var full_path = to_resource_path(resource_path)
+    var dir_path = full_path.get_base_dir()
+    if dir_path == "res://" or dir_path.is_empty():
+        return OK
+
+    var dir = DirAccess.open("res://")
+    if dir == null:
+        return DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir_path))
+
+    return dir.make_dir_recursive(dir_path.substr(6))
+
+func save_packed_scene(scene_root, save_path):
+    var resource_path = to_resource_path(save_path)
+    var dir_error = ensure_resource_directory(resource_path)
+    if dir_error != OK:
+        printerr("Failed to create scene directory: " + str(dir_error))
+        quit(1)
+
+    var packed_scene = PackedScene.new()
+    var pack_error = packed_scene.pack(scene_root)
+    if pack_error != OK:
+        printerr("Failed to pack scene: " + str(pack_error))
+        quit(1)
+
+    var save_error = ResourceSaver.save(packed_scene, resource_path)
+    if save_error != OK:
+        printerr("Failed to save scene: " + str(save_error))
+        quit(1)
+
+    return resource_path
+
+func get_resource_uid_text(resource_path):
+    var full_path = to_resource_path(resource_path)
+    var uid = ResourceLoader.get_resource_uid(full_path)
+    if uid != ResourceUID.INVALID_ID:
+        return ResourceUID.id_to_text(uid)
+
+    var uid_path = full_path + ".uid"
+    var f = FileAccess.open(uid_path, FileAccess.READ)
+    if f:
+        var uid_content = f.get_as_text().strip_edges()
+        f.close()
+        return uid_content
+
+    return ""
+
 # Get a script by registered class name.
 # Only looks up names via the project's global class registry. Raw paths
 # (e.g. "res://evil.gd") are intentionally not accepted here to prevent
@@ -186,9 +242,7 @@ func create_scene(params):
                 print("  " + env_var + " = " + OS.get_environment(env_var))
     
     # Normalize the scene path
-    var full_scene_path = params.scene_path
-    if not full_scene_path.begins_with("res://"):
-        full_scene_path = "res://" + full_scene_path
+    var full_scene_path = to_resource_path(params.scene_path)
     if debug_mode:
         print("Scene path (with res://): " + full_scene_path)
     
@@ -457,9 +511,7 @@ func create_scene(params):
 func add_node(params):
     print("Adding node to scene: " + params.scene_path)
     
-    var full_scene_path = params.scene_path
-    if not full_scene_path.begins_with("res://"):
-        full_scene_path = "res://" + full_scene_path
+    var full_scene_path = to_resource_path(params.scene_path)
     if debug_mode:
         print("Scene path (with res://): " + full_scene_path)
     
@@ -467,7 +519,7 @@ func add_node(params):
     if debug_mode:
         print("Absolute scene path: " + absolute_scene_path)
     
-    if not FileAccess.file_exists(absolute_scene_path):
+    if not resource_exists(full_scene_path):
         printerr("Scene file does not exist at: " + absolute_scene_path)
         quit(1)
     
@@ -536,18 +588,18 @@ func add_node(params):
     
     if result == OK:
         if debug_mode:
-            print("Saving scene to: " + absolute_scene_path)
-        var save_error = ResourceSaver.save(packed_scene, absolute_scene_path)
+            print("Saving scene to: " + full_scene_path)
+        var save_error = ResourceSaver.save(packed_scene, full_scene_path)
         if debug_mode:
             print("Save result: " + str(save_error) + " (OK=" + str(OK) + ")")
         if save_error == OK:
             if debug_mode:
-                var file_check_after = FileAccess.file_exists(absolute_scene_path)
+                var file_check_after = resource_exists(full_scene_path)
                 print("File exists check after save: " + str(file_check_after))
                 if file_check_after:
                     print("Node '" + params.node_name + "' of type '" + params.node_type + "' added successfully")
                 else:
-                    printerr("File reported as saved but does not exist at: " + absolute_scene_path)
+                    printerr("File reported as saved but does not exist at: " + full_scene_path)
             else:
                 print("Node '" + params.node_name + "' of type '" + params.node_type + "' added successfully")
         else:
@@ -559,16 +611,13 @@ func add_node(params):
 func load_sprite(params):
     print("Loading sprite into scene: " + params.scene_path)
     
-    # Ensure the scene path starts with res:// for Godot's resource system
-    var full_scene_path = params.scene_path
-    if not full_scene_path.begins_with("res://"):
-        full_scene_path = "res://" + full_scene_path
+    var full_scene_path = to_resource_path(params.scene_path)
     
     if debug_mode:
         print("Full scene path (with res://): " + full_scene_path)
     
     # Check if the scene file exists
-    var file_check = FileAccess.file_exists(full_scene_path)
+    var file_check = resource_exists(full_scene_path)
     if debug_mode:
         print("Scene file exists check: " + str(file_check))
     
@@ -579,10 +628,7 @@ func load_sprite(params):
         printerr("Absolute file path that doesn't exist: " + absolute_path)
         quit(1)
     
-    # Ensure the texture path starts with res:// for Godot's resource system
-    var full_texture_path = params.texture_path
-    if not full_texture_path.begins_with("res://"):
-        full_texture_path = "res://" + full_texture_path
+    var full_texture_path = to_resource_path(params.texture_path)
     
     if debug_mode:
         print("Full texture path (with res://): " + full_texture_path)
@@ -654,61 +700,28 @@ func load_sprite(params):
         if debug_mode:
             print("Set texture on TextureRect node")
     
-    # Save the modified scene
-    var packed_scene = PackedScene.new()
-    var result = packed_scene.pack(scene_root)
+    var saved_path = save_packed_scene(scene_root, full_scene_path)
     if debug_mode:
-        print("Pack result: " + str(result) + " (OK=" + str(OK) + ")")
-    
-    if result == OK:
-        if debug_mode:
-            print("Saving scene to: " + full_scene_path)
-        var error = ResourceSaver.save(packed_scene, full_scene_path)
-        if debug_mode:
-            print("Save result: " + str(error) + " (OK=" + str(OK) + ")")
-        
-        if error == OK:
-            # Verify the file was actually updated
-            if debug_mode:
-                var file_check_after = FileAccess.file_exists(full_scene_path)
-                print("File exists check after save: " + str(file_check_after))
-                
-                if file_check_after:
-                    print("Sprite loaded successfully with texture: " + full_texture_path)
-                    # Get the absolute path for reference
-                    var absolute_path = ProjectSettings.globalize_path(full_scene_path)
-                    print("Absolute file path: " + absolute_path)
-                else:
-                    printerr("File reported as saved but does not exist at: " + full_scene_path)
-            else:
-                print("Sprite loaded successfully with texture: " + full_texture_path)
-        else:
-            printerr("Failed to save scene: " + str(error))
-    else:
-        printerr("Failed to pack scene: " + str(result))
+        print("File exists check after save: " + str(resource_exists(saved_path)))
+        print("Absolute file path: " + ProjectSettings.globalize_path(saved_path))
+    print("Sprite loaded successfully with texture: " + full_texture_path)
 
 # Export a scene as a MeshLibrary resource
 func export_mesh_library(params):
     print("Exporting MeshLibrary from scene: " + params.scene_path)
     
-    # Ensure the scene path starts with res:// for Godot's resource system
-    var full_scene_path = params.scene_path
-    if not full_scene_path.begins_with("res://"):
-        full_scene_path = "res://" + full_scene_path
+    var full_scene_path = to_resource_path(params.scene_path)
     
     if debug_mode:
         print("Full scene path (with res://): " + full_scene_path)
     
-    # Ensure the output path starts with res:// for Godot's resource system
-    var full_output_path = params.output_path
-    if not full_output_path.begins_with("res://"):
-        full_output_path = "res://" + full_output_path
+    var full_output_path = to_resource_path(params.output_path)
     
     if debug_mode:
         print("Full output path (with res://): " + full_output_path)
     
     # Check if the scene file exists
-    var file_check = FileAccess.file_exists(full_scene_path)
+    var file_check = resource_exists(full_scene_path)
     if debug_mode:
         print("Scene file exists check: " + str(file_check))
     
@@ -819,24 +832,10 @@ func export_mesh_library(params):
     if debug_mode:
         print("Processed " + str(item_id) + " meshes")
     
-    # Create directory if it doesn't exist
-    var dir = DirAccess.open("res://")
-    if dir == null:
-        printerr("Failed to open res:// directory")
-        printerr("DirAccess error: " + str(DirAccess.get_open_error()))
+    var dir_error = ensure_resource_directory(full_output_path)
+    if dir_error != OK:
+        printerr("Failed to create output directory: " + str(dir_error))
         quit(1)
-        
-    var output_dir = full_output_path.get_base_dir()
-    if debug_mode:
-        print("Output directory: " + output_dir)
-    
-    if output_dir != "res://" and not dir.dir_exists(output_dir.substr(6)):  # Remove "res://" prefix
-        if debug_mode:
-            print("Creating directory: " + output_dir)
-        var error = dir.make_dir_recursive(output_dir.substr(6))  # Remove "res://" prefix
-        if error != OK:
-            printerr("Failed to create directory: " + output_dir + ", error: " + str(error))
-            quit(1)
     
     # Save the mesh library
     if item_id > 0:
@@ -849,7 +848,7 @@ func export_mesh_library(params):
         if error == OK:
             # Verify the file was actually created
             if debug_mode:
-                var file_check_after = FileAccess.file_exists(full_output_path)
+                var file_check_after = resource_exists(full_output_path)
                 print("File exists check after save: " + str(file_check_after))
                 
                 if file_check_after:
@@ -891,10 +890,7 @@ func get_uid(params):
         printerr("File path is required")
         quit(1)
     
-    # Ensure the file path starts with res:// for Godot's resource system
-    var file_path = params.file_path
-    if not file_path.begins_with("res://"):
-        file_path = "res://" + file_path
+    var file_path = to_resource_path(params.file_path)
     
     print("Getting UID for file: " + file_path)
     if debug_mode:
@@ -906,7 +902,7 @@ func get_uid(params):
         print("Absolute file path: " + absolute_path)
     
     # Ensure the file exists
-    var file_check = FileAccess.file_exists(file_path)
+    var file_check = resource_exists(file_path)
     if debug_mode:
         print("File exists check: " + str(file_check))
     
@@ -915,29 +911,12 @@ func get_uid(params):
         printerr("Absolute file path that doesn't exist: " + absolute_path)
         quit(1)
     
-    # Check if the UID file exists
-    var uid_path = file_path + ".uid"
-    if debug_mode:
-        print("UID file path: " + uid_path)
-    
-    var uid_check = FileAccess.file_exists(uid_path)
-    if debug_mode:
-        print("UID file exists check: " + str(uid_check))
-    
-    var f = FileAccess.open(uid_path, FileAccess.READ)
-    
-    if f:
-        # Read the UID content
-        var uid_content = f.get_as_text()
-        f.close()
-        if debug_mode:
-            print("UID content read successfully")
-        
-        # Return the UID content
+    var uid_text = get_resource_uid_text(file_path)
+    if not uid_text.is_empty():
         var result = {
             "file": file_path,
             "absolutePath": absolute_path,
-            "uid": uid_content.strip_edges(),
+            "uid": uid_text,
             "exists": true
         }
         if debug_mode:
@@ -945,14 +924,13 @@ func get_uid(params):
         print(JSON.stringify(result))
     else:
         if debug_mode:
-            print("UID file does not exist or could not be opened")
+            print("UID does not exist or could not be opened")
         
-        # UID file doesn't exist
         var result = {
             "file": file_path,
             "absolutePath": absolute_path,
             "exists": false,
-            "message": "UID file does not exist for this file. Use resave_resources to generate UIDs."
+            "message": "UID does not exist for this file. Use resave_resources to generate UIDs."
         }
         if debug_mode:
             print("UID result: " + JSON.stringify(result))
@@ -965,9 +943,7 @@ func resave_resources(params):
     # Get project path if provided
     var project_path = "res://"
     if params.has("project_path"):
-        project_path = params.project_path
-        if not project_path.begins_with("res://"):
-            project_path = "res://" + project_path
+        project_path = to_resource_path(params.project_path)
         if not project_path.ends_with("/"):
             project_path += "/"
     
@@ -990,7 +966,7 @@ func resave_resources(params):
             print("Processing scene: " + scene_path)
         
         # Check if the scene file exists
-        var file_check = FileAccess.file_exists(scene_path)
+        var file_check = resource_exists(scene_path)
         if debug_mode:
             print("Scene file exists check: " + str(file_check))
         
@@ -1014,7 +990,7 @@ func resave_resources(params):
                     print("Scene saved successfully: " + scene_path)
                 
                     # Verify the file was actually updated
-                    var file_check_after = FileAccess.file_exists(scene_path)
+                    var file_check_after = resource_exists(scene_path)
                     print("File exists check after save: " + str(file_check_after))
                 
                     if not file_check_after:
@@ -1040,17 +1016,11 @@ func resave_resources(params):
     for script_path in scripts:
         if debug_mode:
             print("Checking UID for: " + script_path)
-        var uid_path = script_path + ".uid"
-        
-        var uid_check = FileAccess.file_exists(uid_path)
-        if debug_mode:
-            print("UID file exists check: " + str(uid_check))
-        
-        var f = FileAccess.open(uid_path, FileAccess.READ)
-        if not f:
+        var uid_text = get_resource_uid_text(script_path)
+        if uid_text.is_empty():
             missing_uids += 1
             if debug_mode:
-                print("Missing UID file for: " + script_path + ", generating...")
+                print("Missing UID for: " + script_path + ", generating...")
             
             # Force a save to generate UID
             var res = load(script_path)
@@ -1064,18 +1034,17 @@ func resave_resources(params):
                     if debug_mode:
                         print("Generated UID for: " + script_path)
                     
-                        # Verify the UID file was actually created
-                        var uid_check_after = FileAccess.file_exists(uid_path)
-                        print("UID file exists check after save: " + str(uid_check_after))
+                        var uid_check_after = not get_resource_uid_text(script_path).is_empty()
+                        print("UID exists check after save: " + str(uid_check_after))
                     
                         if not uid_check_after:
-                            printerr("UID file reported as generated but does not exist at: " + uid_path)
+                            printerr("UID reported as generated but does not exist for: " + script_path)
                 else:
                     printerr("Failed to generate UID for: " + script_path + ", error: " + str(error))
             else:
                 printerr("Failed to load resource: " + script_path)
         elif debug_mode:
-            print("UID file already exists for: " + script_path)
+            print("UID already exists for: " + script_path)
     
     if debug_mode:
         print("Summary:")
@@ -1090,16 +1059,13 @@ func resave_resources(params):
 func save_scene(params):
     print("Saving scene: " + params.scene_path)
     
-    # Ensure the scene path starts with res:// for Godot's resource system
-    var full_scene_path = params.scene_path
-    if not full_scene_path.begins_with("res://"):
-        full_scene_path = "res://" + full_scene_path
+    var full_scene_path = to_resource_path(params.scene_path)
     
     if debug_mode:
         print("Full scene path (with res://): " + full_scene_path)
     
     # Check if the scene file exists
-    var file_check = FileAccess.file_exists(full_scene_path)
+    var file_check = resource_exists(full_scene_path)
     if debug_mode:
         print("Scene file exists check: " + str(file_check))
     
@@ -1125,62 +1091,14 @@ func save_scene(params):
         print("Scene instantiated")
     
     # Determine save path
-    var save_path = params.new_path if params.has("new_path") else full_scene_path
-    if params.has("new_path") and not save_path.begins_with("res://"):
-        save_path = "res://" + save_path
+    var save_path = to_resource_path(params.new_path) if params.has("new_path") else full_scene_path
     
     if debug_mode:
         print("Save path: " + save_path)
     
-    # Create directory if it doesn't exist
-    if params.has("new_path"):
-        var dir = DirAccess.open("res://")
-        if dir == null:
-            printerr("Failed to open res:// directory")
-            printerr("DirAccess error: " + str(DirAccess.get_open_error()))
-            quit(1)
-            
-        var scene_dir = save_path.get_base_dir()
-        if debug_mode:
-            print("Scene directory: " + scene_dir)
-        
-        if scene_dir != "res://" and not dir.dir_exists(scene_dir.substr(6)):  # Remove "res://" prefix
-            if debug_mode:
-                print("Creating directory: " + scene_dir)
-            var error = dir.make_dir_recursive(scene_dir.substr(6))  # Remove "res://" prefix
-            if error != OK:
-                printerr("Failed to create directory: " + scene_dir + ", error: " + str(error))
-                quit(1)
-    
-    # Create a packed scene
-    var packed_scene = PackedScene.new()
-    var result = packed_scene.pack(scene_root)
+    var saved_path = save_packed_scene(scene_root, save_path)
     if debug_mode:
-        print("Pack result: " + str(result) + " (OK=" + str(OK) + ")")
-    
-    if result == OK:
-        if debug_mode:
-            print("Saving scene to: " + save_path)
-        var error = ResourceSaver.save(packed_scene, save_path)
-        if debug_mode:
-            print("Save result: " + str(error) + " (OK=" + str(OK) + ")")
-        
-        if error == OK:
-            # Verify the file was actually created/updated
-            if debug_mode:
-                var file_check_after = FileAccess.file_exists(save_path)
-                print("File exists check after save: " + str(file_check_after))
-                
-                if file_check_after:
-                    print("Scene saved successfully to: " + save_path)
-                    # Get the absolute path for reference
-                    var absolute_path = ProjectSettings.globalize_path(save_path)
-                    print("Absolute file path: " + absolute_path)
-                else:
-                    printerr("File reported as saved but does not exist at: " + save_path)
-            else:
-                print("Scene saved successfully to: " + save_path)
-        else:
-            printerr("Failed to save scene: " + str(error))
-    else:
-        printerr("Failed to pack scene: " + str(result))
+        var file_check_after = resource_exists(saved_path)
+        print("File exists check after save: " + str(file_check_after))
+        print("Absolute file path: " + ProjectSettings.globalize_path(saved_path))
+    print("Scene saved successfully to: " + saved_path)

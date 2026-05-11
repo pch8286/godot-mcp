@@ -2116,10 +2116,9 @@ class GodotServer {
         );
       }
 
-      // Prepare parameters for the operation (already in camelCase)
-      const params = {
-        projectPath: args.projectPath,
-      };
+      // The Godot process is already launched with --path, so the operation
+      // should scan res:// instead of receiving an absolute project path.
+      const params = {};
 
       // Execute the operation
       const { stdout, stderr } = await this.executeOperation('resave_resources', params, args.projectPath);
